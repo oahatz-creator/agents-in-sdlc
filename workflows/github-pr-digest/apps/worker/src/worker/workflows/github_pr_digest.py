@@ -6,11 +6,8 @@ from typing import Any
 import pydantic
 import mistralai.workflows as workflows
 from mistralai.workflows import Depends
-from mistralai.workflows.plugins.mistralai import (
-    ChatCompletionRequest,
-    UserMessage,
-    mistralai_chat_complete,
-)
+from mistralai.workflows.core.auth import RunAs
+from mistralai.workflows.plugins.mistralai import get_mistral_client
 from mistralai.workflows.plugins.mistralai.connectors import (
     ToolCallClient,
     connector,
@@ -174,27 +171,28 @@ def _pr_line(entry: PullRequestEntry) -> str:
 
 
 @workflows.activity(
-    name="summarize-pull-request", start_to_close_timeout=timedelta(seconds=60)
+    name="summarize-pull-request", start_to_close_timeout=timedelta(seconds=120)
 )
 async def summarize_pull_request(pr: dict[str, Any]) -> PullRequestEntry:
     user = pr.get("user") or {}
     author = user.get("login") if isinstance(user, dict) else "unbekannt"
     body = (pr.get("body") or "")[:2000]
-    request = ChatCompletionRequest(
+    client = get_mistral_client(run_as=RunAs.EXECUTOR)
+    response = await client.chat.complete_async(
         model=SUMMARY_MODEL,
         messages=[
-            UserMessage(
-                content=(
+            {
+                "role": "user",
+                "content": (
                     "Fasse den folgenden GitHub-Pull-Request in genau einem deutschen Satz "
                     "(maximal 140 Zeichen) zusammen. Antworte nur mit dem Satz, ohne Präfix, "
                     "ohne Anführungszeichen.\n\n"
                     f"Titel: {pr.get('title', '')}\nAutor: {author}\nBeschreibung: {body}"
-                )
-            )
+                ),
+            }
         ],
     )
-    result = await mistralai_chat_complete(request)
-    summary = (result.choices[0].message.content or "").strip() or (
+    summary = (response.choices[0].message.content or "").strip() or (
         pr.get("title") or ""
     )
     return PullRequestEntry(
