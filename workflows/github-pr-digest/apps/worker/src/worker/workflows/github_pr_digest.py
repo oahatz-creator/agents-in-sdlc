@@ -173,7 +173,10 @@ def _pr_line(entry: PullRequestEntry) -> str:
     return f"• #{entry.number} {entry.title} — {entry.summary} (<{entry.url}|Link>, von @{entry.author})"
 
 
-async def _summarize(pr: dict[str, Any]) -> PullRequestEntry:
+@workflows.activity(
+    name="summarize-pull-request", start_to_close_timeout=timedelta(seconds=60)
+)
+async def summarize_pull_request(pr: dict[str, Any]) -> PullRequestEntry:
     user = pr.get("user") or {}
     author = user.get("login") if isinstance(user, dict) else "unbekannt"
     body = (pr.get("body") or "")[:2000]
@@ -215,10 +218,8 @@ class GitHubPrDigestWorkflow:
         )
         open_raw = await fetch_pull_requests(owner, repo, f"repo:{prompt.repo} is:open")
 
-        merged = [_summarize(pr) for pr in merged_raw]
-        open_prs = [_summarize(pr) for pr in open_raw]
-        merged_entries = [await task for task in merged]
-        open_entries = [await task for task in open_prs]
+        merged_entries = [await summarize_pull_request(pr) for pr in merged_raw]
+        open_entries = [await summarize_pull_request(pr) for pr in open_raw]
 
         lines = [
             f"*GitHub-PR-Digest für `{prompt.repo}`*",
